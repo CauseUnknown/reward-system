@@ -179,7 +179,8 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     dayOffEarned: 90,    // days off, chores done
     dayOffMorning: 60,   // free morning hour on days off (never banks)
     schoolMorning: 20,   // up to 20 min before school (never banks)
-    streakBonus: 30      // chores all 5 school days -> +30 min Saturday
+    streakBonus: 30,     // chores all 5 school days -> +30 min Saturday
+    choreBank: 20        // each school day with chores done -> +20 min to the bank
   };
 
   var CONSEQUENCES = {
@@ -193,14 +194,15 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     mistake:  'Owned a mistake before getting caught',
     chores1st:'Chores done the first time asked, no skimping',
     bathroom: 'Bathrooms clean, nothing wasted, no messes',
-    asking:   'Nothing taken or used without asking'
+    asking:   'Nothing taken or used without asking',
+    kindness: 'Went out of the way to help someone or do something kind, unasked'
   };
 
   var BOYS = {
     bryce: {
       name: 'Bryce',
       allowance: 15,
-      behaviors: ['respect', 'chores1st', 'mistake'],
+      behaviors: ['respect', 'chores1st', 'kindness', 'mistake'],
       ladder: function (n) {
         return { tech: Math.min(n, 2) * 15, bed: 0, cash: Math.min(Math.max(0, n - 2), CAPS.cashPerDay) };
       },
@@ -209,7 +211,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     brayden: {
       name: 'Brayden',
       allowance: 12,
-      behaviors: ['respect', 'bathroom', 'asking', 'mistake'],
+      behaviors: ['respect', 'bathroom', 'asking', 'kindness', 'mistake'],
       ladder: function (n) {
         return { tech: Math.min(n, 2) * 15, bed: n >= 3 ? 30 : 0, cash: Math.min(Math.max(0, n - 3), CAPS.cashPerDay) };
       },
@@ -352,6 +354,12 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
           if (e.type === 'bankUse') { var m = Math.min(num(e.value), bank); bank -= m; bankUsed += m; }
           if (e.type === 'bankAdj') { bank = Math.max(0, Math.min(CAPS.bank, bank + num(e.value))); }
         });
+        // school-day chores also add +20 min straight to the bank
+        var choreBank = 0;
+        if (chores && !dayOff) {
+          choreBank = Math.min(TECH.choreBank, CAPS.bank - bank);
+          bank += choreBank;
+        }
         var usedRaw = get(boy, d, 'used');
         var used = usedRaw === null || usedRaw === '' ? null : num(usedRaw);
         var banked = 0;
@@ -390,7 +398,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
           cons: cons, consRaw: consRaw, consApplied: consApplied,
           base: base, baseAfter: baseAfter, bonusTech: bonusTech, bedtime: bedtime,
           streak: streak, streakInfo: streakInfo, available: available,
-          used: used, banked: banked, bankStart: bankStart, bankUsed: bankUsed, bankEnd: bank,
+          used: used, banked: banked, choreBank: choreBank, bankStart: bankStart, bankUsed: bankUsed, bankEnd: bank,
           cash: cash, allowance: allowanceToday, deducted: deducted,
           owedEnd: owed, debtEnd: debt, events: evs
         };
@@ -637,7 +645,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     // chores
     html += '<section data-view="today" class="card"><button class="toggle' + (day.chores ? ' on' : '') + '" data-act="chores">' +
       '<span class="box">' + (day.chores ? '✓' : '') + '</span><span><b>Chores passed the check</b><small>' +
-      (day.dayOff ? 'Unlocks 1.5 hr' : 'Unlocks 60 min tonight') + '</small></span></button></section>';
+      (day.dayOff ? 'Unlocks 1.5 hr' : 'Unlocks 60 min tonight + 20 min to the bank') + '</small></span></button></section>';
 
     // bonuses
     var n = day.bonusCount, r = day.rewards;
@@ -695,7 +703,8 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 
     html += '<section data-view="time" class="card"><h2>Bank <span class="count">' + mins(bankEnd) + '</span></h2>' +
       '<div class="meter"><span style="width:' + Math.round(bankEnd / RS.CAPS.bank * 100) + '%"></span></div>' +
-      '<p class="hint">Holds up to 3 hr. Days off: up to 2 hr a day, when plans allow.</p>';
+      '<p class="hint">Each school day with chores done adds 20 min. Holds up to 3 hr. Days off: up to 2 hr a day, when plans allow.</p>';
+    if (day.choreBank) html += '<p class="hint">+' + mins(day.choreBank) + ' added for chores today.</p>';
     if (day.bankUsed) html += '<p class="hint">Used from bank this day: ' + mins(day.bankUsed) + '</p>';
     var bankEvs = day.events.filter(function (e) { return e.type === 'bankUse' || e.type === 'bankAdj'; });
     html += '<div class="btns two">' +
