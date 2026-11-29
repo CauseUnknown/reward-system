@@ -30,7 +30,7 @@ header h1{font-size:18px;margin:0;font-weight:800;letter-spacing:-.01em}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#E4E9EE;padding:4px;border-radius:14px;margin:6px 0 10px}
 .tab{padding:11px;border-radius:11px;font-weight:800;font-size:16px;color:var(--muted)}
 .tab.on{background:var(--card);color:var(--accent);box-shadow:0 1px 2px rgba(0,0,0,.08)}
-.datebar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.datebar{display:flex;align-items:center;gap:6px;margin-bottom:8px}
 .nav{width:44px;height:44px;border-radius:12px;background:var(--card);font-size:26px;line-height:1;font-weight:700}
 .nav:disabled{opacity:.3}
 .date{flex:1;height:44px;border-radius:12px;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
@@ -133,6 +133,24 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 .err{color:var(--neg);font-weight:700;font-size:14px}
 .chip.free.on{background:#FEF3C7;color:#92400E}
 .banner{background:#FEF3C7;color:#78350F;font-size:14px;font-weight:600;border-radius:12px;padding:10px 12px;margin:0 0 10px}
+.nav.cal{display:flex;align-items:center;justify-content:center;color:var(--accent-ink)}
+.nav.cal svg{width:22px;height:22px}
+.upnext{margin:-2px 2px 8px;color:#92400E;font-weight:700}
+.calhead{display:flex;align-items:center;justify-content:space-between}
+.calhead button{width:40px;height:40px;border-radius:10px;background:#EEF2F5;font-size:22px;font-weight:800}
+.calmode{margin:10px 0 4px}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:6px 0}
+.calgrid b{text-align:center;font-size:12px;color:var(--muted)}
+.calgrid .day{aspect-ratio:1;border-radius:10px;background:#F6F8FA;font-weight:700;font-size:15px}
+.calgrid .day.wknd{background:#EDEFF2;color:#8A97A1}
+.calgrid .day.nos{background:#FEF3C7;color:#92400E}
+.calgrid .day.today{outline:2px solid var(--accent)}
+.calgrid .day.sel{background:var(--accent);color:#fff}
+.calgrid .day:disabled{opacity:.35}
+.calgrid .day.wknd:disabled{opacity:1}
+.key{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px}
+.key.nos{background:#FEF3C7;border:1px solid #F5D98B}.key.wknd{background:#EDEFF2}
+.calsheet{max-height:92vh;overflow:auto}
 
 </style>
 </head>
@@ -581,7 +599,10 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     }).join('') + '</div>';
     html += '<div class="datebar"><button class="nav" data-act="day" data-v="-1" aria-label="Previous day">‹</button>' +
       '<button class="date" data-act="today"><b>' + niceDate(S.date) + '</b><span>' + (isToday ? 'Today' : 'Tap for today') + '</span></button>' +
-      '<button class="nav" data-act="day" data-v="1" aria-label="Next day"' + (S.date >= state.today ? ' disabled' : '') + '>›</button></div>';
+      '<button class="nav" data-act="day" data-v="1" aria-label="Next day"' + (S.date >= state.today ? ' disabled' : '') + '>›</button>' +
+      '<button class="nav cal" data-act="calendar" aria-label="Calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button></div>';
+    var upcoming = noSchoolDays().filter(function (d) { return d > state.today; }).slice(0, 2);
+    if (upcoming.length) html += '<p class="hint upnext">Next no-school day' + (upcoming.length > 1 ? 's' : '') + ': ' + upcoming.map(niceDate).join(', ') + '</p>';
 
     if (!day) { $('#app').innerHTML = html + '<p class="muted center">Nothing to show for this day.</p>'; return; }
 
@@ -805,6 +826,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
       case 'view': setView(v); break;
       case 'day': S.date = RS.addDays(S.date, Number(v)); if (S.date > state.today) S.date = state.today; render(); break;
       case 'today': S.date = RS.localToday(); render(); break;
+      case 'calendar': openCalendar(S.date); break;
       case 'noschool': add([ev('set', 'noschool', day.dayOff ? 0 : 1, { boy: '' })]); break;
       case 'freetime':
         if (day.freeTime && !confirm('End free time for today? The day goes back to normal limits.')) break;
@@ -853,6 +875,72 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
       case 'settings': openSettings(); break;
     }
   });
+
+  // ---------------- school calendar ----------------
+  function noSchoolMap() {
+    var ix = RS.index(allEvents()), m = {};
+    Object.keys(ix.sets).forEach(function (k) {
+      var p = k.split('|');
+      if (p[0] === '' && p[2] === 'noschool') m[p[1]] = Number(ix.sets[k]) === 1;
+    });
+    return m;
+  }
+  function noSchoolDays() {
+    var m = noSchoolMap();
+    return Object.keys(m).filter(function (d) { var w = RS.weekday(d); return m[d] && w !== 0 && w !== 6; }).sort();
+  }
+  var calMode = 'go';
+  function openCalendar(anchor) {
+    var sheet = $('#sheet');
+    var month = anchor.slice(0, 7);
+    function draw() {
+      var y = +month.slice(0, 4), mo = +month.slice(5, 7);
+      var first = month + '-01';
+      var startW = RS.weekday(first);
+      var daysIn = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      var ns = noSchoolMap();
+      var label = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      var cells = '';
+      for (var i = 0; i < startW; i++) cells += '<span></span>';
+      for (var d = 1; d <= daysIn; d++) {
+        var ds = month + '-' + (d < 10 ? '0' : '') + d;
+        var w = RS.weekday(ds), wknd = w === 0 || w === 6;
+        var cls = ['day'];
+        if (wknd) cls.push('wknd');
+        if (!wknd && ns[ds]) cls.push('nos');
+        if (ds === state.today) cls.push('today');
+        if (ds === S.date) cls.push('sel');
+        var dis = calMode === 'go' ? (ds > state.today || ds < state.startDate) : wknd;
+        cells += '<button class="' + cls.join(' ') + '" data-d="' + ds + '"' + (dis ? ' disabled' : '') + '>' + d + '</button>';
+      }
+      var list = noSchoolDays().filter(function (x) { return x >= state.today; }).slice(0, 6);
+      sheet.innerHTML = '<div class="sheet-card calsheet"><div class="calhead"><button data-m="-1">‹</button><h3>' + h(label) + '</h3><button data-m="1">›</button></div>' +
+        '<div class="seg two calmode"><button data-mode="go" class="' + (calMode === 'go' ? 'on' : '') + '">Go to a day</button><button data-mode="nos" class="' + (calMode === 'nos' ? 'on' : '') + '">Mark no school</button></div>' +
+        '<p class="hint">' + (calMode === 'go' ? 'Tap a day to open it.' : 'Tap weekdays to mark or unmark them as no school. Works for future dates too, and applies to both boys.') + '</p>' +
+        '<div class="calgrid">' + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(function (x) { return '<b>' + x + '</b>'; }).join('') + cells + '</div>' +
+        '<p class="hint"><span class="key nos"></span> No school &nbsp; <span class="key wknd"></span> Weekend</p>' +
+        (list.length ? '<p class="hint">Coming up: ' + list.map(niceDate).join(' · ') + '</p>' : '') +
+        '<div class="btns"><button class="ghost" data-x="close">Done</button></div></div>';
+    }
+    draw();
+    sheet.classList.add('open');
+    sheet.onclick = function (e) {
+      var t = e.target.closest('button') || e.target;
+      if (t === sheet || t.getAttribute('data-x') === 'close') { sheet.classList.remove('open'); sheet.innerHTML = ''; render(); return; }
+      if (t.getAttribute('data-m')) {
+        var p = month.split('-'), y = +p[0], m = +p[1] + Number(t.getAttribute('data-m'));
+        if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; }
+        month = y + '-' + (m < 10 ? '0' : '') + m; draw(); return;
+      }
+      if (t.getAttribute('data-mode')) { calMode = t.getAttribute('data-mode'); draw(); return; }
+      var ds = t.getAttribute('data-d');
+      if (!ds || t.disabled) return;
+      if (calMode === 'go') { S.date = ds; sheet.classList.remove('open'); sheet.innerHTML = ''; render(); window.scrollTo(0, 0); return; }
+      var on = !!noSchoolMap()[ds];
+      add([{ boy: '', date: ds, type: 'set', key: 'noschool', value: on ? 0 : 1 }]);
+      draw();
+    };
+  }
 
   function openSettings() {
     var sheet = $('#sheet');
