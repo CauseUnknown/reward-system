@@ -163,6 +163,9 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 .neg-btn{background:#6B21A8!important}
 .lbl{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-top:6px}
 .quick button.on{background:var(--accent-soft);color:var(--accent-ink)}
+.money.three{grid-template-columns:1fr 1fr 1fr}
+.money.three b{font-size:20px}
+.money.three .label{min-height:30px}
 
 </style>
 </head>
@@ -303,7 +306,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     Object.keys(BOYS).forEach(function (boy) {
       var cfg = BOYS[boy];
       var allowance = ix.settings['allowance_' + boy] != null ? num(ix.settings['allowance_' + boy]) : cfg.allowance;
-      var bank = 0, owed = 0, debt = 0;
+      var bank = 0, owed = 0, debt = 0, cashOwed = 0, allowOwed = 0;
       var days = {};
       var prev = null;
       var carryTech = 0, carryBed = 0;   // earned time saved through free-time days
@@ -384,13 +387,15 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 
         // money
         var cash = rewards.cash;
-        owed += cash;
+        cashOwed += cash;
         var allowanceToday = 0, deducted = 0;
         evs.forEach(function (e) {
           var v = num(e.value);
-          if (e.type === 'paid') owed -= v;
-          else if (e.type === 'cashAdj') owed += v;
-          else if (e.type === 'extraJob') owed += v;
+          if (e.type === 'paid') cashOwed -= v;
+          else if (e.type === 'cashAdj') cashOwed += v;
+          else if (e.type === 'extraJob') cashOwed += v;
+          else if (e.type === 'paidAllow') allowOwed -= v;
+          else if (e.type === 'allowAdj') allowOwed += v;
           else if (e.type === 'debtAdd') debt += v;
           else if (e.type === 'repair') debt = Math.max(0, debt - v);
           else if (e.type === 'debtAdj') debt = Math.max(0, debt + v);
@@ -399,9 +404,11 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
           allowanceToday = allowance;
           deducted = Math.min(debt, Math.floor(allowance / 2 * 100) / 100);
           debt -= deducted;
-          owed += allowance - deducted;
+          allowOwed += allowance - deducted;
         }
-        owed = Math.round(owed * 100) / 100;
+        cashOwed = Math.round(cashOwed * 100) / 100;
+        allowOwed = Math.round(allowOwed * 100) / 100;
+        owed = Math.round((cashOwed + allowOwed) * 100) / 100;
         debt = Math.round(debt * 100) / 100;
 
         var day = {
@@ -412,7 +419,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
           streak: streak, streakInfo: streakInfo, available: available,
           used: used, banked: banked, choreBank: choreBank, bankStart: bankStart, bankUsed: bankUsed, bankEnd: bank,
           cash: cash, allowance: allowanceToday, deducted: deducted,
-          owedEnd: owed, debtEnd: debt, events: evs
+          owedEnd: owed, cashOwedEnd: cashOwed, allowOwedEnd: allowOwed, debtEnd: debt, events: evs
         };
         days[d] = day;
         prev = day;
@@ -422,7 +429,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
       var big = ix.live.filter(function (e) { return e.type === 'big' && e.boy === boy; }).map(function (e) {
         return { id: e.id, start: e.date, until: e.value ? String(e.value) : null, what: e.key, why: e.note, by: e.by, ts: e.ts, endedOn: ends[e.id] || null };
       });
-      out.boys[boy] = { days: days, allowance: allowance, bank: bank, owed: owed, debt: debt, big: big };
+      out.boys[boy] = { days: days, allowance: allowance, bank: bank, owed: owed, cashOwed: cashOwed, allowOwed: allowOwed, debt: debt, big: big };
     });
     return out;
   }
@@ -765,20 +772,22 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     html += '</section>';
 
     // money
-    var moneyEvs = day.events.filter(function (e) { return ['paid', 'cashAdj', 'extraJob', 'debtAdd', 'repair', 'debtAdj'].indexOf(e.type) >= 0; });
+    var moneyEvs = day.events.filter(function (e) { return ['paid', 'paidAllow', 'allowAdj', 'cashAdj', 'extraJob', 'debtAdd', 'repair', 'debtAdj'].indexOf(e.type) >= 0; });
     html += '<section data-view="money" class="card"><h2>Money</h2>' +
-      '<div class="money"><div><span class="label">Earned, not paid yet</span><b>' + money(day.owedEnd) + '</b></div>' +
-      '<div><span class="label">Owes in paybacks</span><b class="' + (day.debtEnd ? 'neg' : '') + '">' + money(day.debtEnd) + '</b></div></div>';
+      '<div class="money three"><div><span class="label">Allowance to pay</span><b>' + money(day.allowOwedEnd) + '</b></div>' +
+      '<div><span class="label">Bonus &amp; job money to pay</span><b>' + money(day.cashOwedEnd) + '</b></div>' +
+      '<div><span class="label">He owes in paybacks</span><b class="' + (day.debtEnd ? 'neg' : '') + '">' + money(day.debtEnd) + '</b></div></div>';
     var mnotes = [];
     if (day.cash) mnotes.push('Bonus cash today: ' + money(day.cash));
     if (day.allowance) mnotes.push('Sunday allowance: ' + money(day.allowance) + (day.deducted ? ' (' + money(day.deducted) + ' to paybacks)' : ''));
     if (mnotes.length) html += '<p class="hint">' + mnotes.join(' · ') + '</p>';
     html += '<div class="btns two">' +
-      '<button data-act="paid">Pay out</button><button data-act="extraJob">Extra paid job</button>' +
+      '<button data-act="paidAllow">Pay allowance</button><button data-act="paid">Pay bonus money</button>' +
+      '<button data-act="extraJob">Extra paid job</button><button class="ghost" data-act="allowAdj">Adjust allowance</button>' +
       '<button data-act="debtAdd">Add payback</button><button data-act="repair">Repair job (−$5)</button>' +
       '<button class="ghost" data-act="cashAdj">Adjust earned</button><button class="ghost" data-act="debtAdj">Adjust paybacks</button></div>';
     if (moneyEvs.length) html += logList(moneyEvs);
-    html += '<p class="hint">Allowance: ' + money(b.allowance) + ' every Sunday. At most half goes to paybacks.</p></section>';
+    html += '<p class="hint">Allowance: ' + money(b.allowance) + ' added every Sunday. Pay it in one go or split it through the week. At most half goes to paybacks.</p></section>';
 
     // streak
     var wk = RS.weekStreak(state, S.boy, S.date);
@@ -831,7 +840,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
   }
 
   function logList(evs) {
-    var label = { bankUse: 'Used from bank', bankAdj: 'Bank adjusted', paid: 'Paid out', cashAdj: 'Earned adjusted', extraJob: 'Extra paid job',
+    var label = { bankUse: 'Used from bank', bankAdj: 'Bank adjusted', paid: 'Paid bonus money', paidAllow: 'Paid allowance', allowAdj: 'Allowance adjusted', cashAdj: 'Earned adjusted', extraJob: 'Extra paid job',
       debtAdd: 'Payback added', repair: 'Repair job', debtAdj: 'Paybacks adjusted' };
     return '<ul class="log">' + evs.map(function (e) {
       var v = Number(e.value);
@@ -910,8 +919,17 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
         ask({ title: 'Adjust bank', hint: 'Fix the balance by adding or subtracting minutes (rounds to 15).', signed: true, placeholder: 'Minutes', quick: [15, 30, 60], fmt: mins })
           .then(function (r) { if (r) add([ev('bankAdj', '', Math.round(r.value / 15) * 15 || (r.value < 0 ? -15 : 15))]); });
         break;
+      case 'paidAllow':
+        var ao = day.allowOwedEnd, half = Math.ceil(b0().allowance / 2);
+        ask({ title: 'Pay allowance', hint: 'Allowance still to pay: ' + money(ao) + '. Pay part now and the rest later if you like.', placeholder: 'Dollars', value: ao > 0 ? ao : '', quick: [half, ao].filter(function (q, i, a) { return q > 0 && a.indexOf(q) === i; }), fmt: money })
+          .then(function (r) { if (r) add([ev('paidAllow', '', r.value)]); });
+        break;
+      case 'allowAdj':
+        ask({ title: 'Adjust allowance owed', hint: 'Use this to set where things stand, e.g. if part was paid before using the app.', signed: true, placeholder: 'Dollars', quick: [1, 5, 10], fmt: money, note: true })
+          .then(function (r) { if (r) add([ev('allowAdj', '', r.value, { note: r.note })]); });
+        break;
       case 'paid':
-        ask({ title: 'Pay out', hint: 'Earned, not paid yet: ' + money(day.owedEnd), placeholder: 'Dollars', value: day.owedEnd > 0 ? day.owedEnd : '', quick: [1, 2, 5] , fmt: money})
+        ask({ title: 'Pay bonus money', hint: 'Bonus and job money still to pay: ' + money(day.cashOwedEnd), placeholder: 'Dollars', value: day.cashOwedEnd > 0 ? day.cashOwedEnd : '', quick: [1, 2, 5] , fmt: money})
           .then(function (r) { if (r) add([ev('paid', '', r.value)]); });
         break;
       case 'extraJob':
@@ -1041,6 +1059,8 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
       draw();
     };
   }
+
+  function b0() { return state.boys[S.boy]; }
 
   function openSettings() {
     var sheet = $('#sheet');
