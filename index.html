@@ -166,6 +166,9 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 .money.three{grid-template-columns:1fr 1fr 1fr}
 .money.three b{font-size:20px}
 .money.three .label{min-height:30px}
+.beh .seg{grid-template-columns:repeat(4,1fr)}
+.beh .seg button{padding:8px 2px;font-size:12.5px}
+.beh .seg button.lost.on{background:var(--neg-soft);color:var(--neg)}
 
 </style>
 </head>
@@ -697,13 +700,14 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     if (r.bed) earns.push('+30 min bedtime tomorrow');
     if (r.cash) earns.push(money(r.cash) + ' tonight');
     html += '<section data-view="bonuses" class="card"><h2>Bonuses <span class="count">' + n + '</span></h2>' +
-      '<p class="hint">Once a day each, judged at bedtime. Parents award them.</p>';
+      '<p class="hint">Once a day each, judged at bedtime. Parents award them. Mark “Not earned” as soon as something rules one out, so it isn’t forgotten at bedtime.</p>';
     cfg.behaviors.forEach(function (k) {
       var v = day.behaviors[k] || 0;
       html += '<div class="beh"><div class="beh-name">' + h(RS.BEHAVIORS[k]) + '</div><div class="seg">' +
         '<button class="' + (v === 0 ? 'on' : '') + '" data-act="beh" data-k="' + k + '" data-v="0">Not yet</button>' +
         '<button class="' + (v === 1 ? 'on' : '') + '" data-act="beh" data-k="' + k + '" data-v="1">Earned</button>' +
-        '<button class="' + (v === 2 ? 'on' : '') + '" data-act="beh" data-k="' + k + '" data-v="2">Comeback</button></div></div>';
+        '<button class="' + (v === 2 ? 'on' : '') + '" data-act="beh" data-k="' + k + '" data-v="2">Comeback</button>' +
+        '<button class="lost' + (v === -1 ? ' on' : '') + '" data-act="beh" data-k="' + k + '" data-v="-1">Not earned</button></div></div>';
     });
     html += '<div class="row"><span>Surprise bonuses: <b>' + day.surprises.length + '</b></span><span>' +
       (day.surprises.length ? '<button class="small ghost" data-act="undo" data-id="' + day.surprises[day.surprises.length - 1].id + '">−</button>' : '') +
@@ -834,7 +838,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     if (e.key === 'used') return e.value === '' ? 'Tech used cleared' : 'Tech used: ' + mins(Number(e.value));
     if (e.key.indexOf('beh:') === 0) {
       var k = e.key.slice(4); var v = Number(e.value);
-      return (RS.BEHAVIORS[k] || k) + ': ' + (v === 2 ? 'earned (comeback)' : v === 1 ? 'earned' : 'not yet');
+      return (RS.BEHAVIORS[k] || k) + ': ' + (v === 2 ? 'earned (comeback)' : v === 1 ? 'earned' : v === -1 ? 'not earned' : 'not yet');
     }
     return e.type + ' ' + e.key;
   }
