@@ -151,6 +151,18 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 .key{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px}
 .key.nos{background:#FEF3C7;border:1px solid #F5D98B}.key.wknd{background:#EDEFF2}
 .calsheet{max-height:92vh;overflow:auto}
+.tab{position:relative}
+.badge{display:inline-block;margin-left:6px;background:var(--neg);color:#fff;font-size:11px;font-weight:800;padding:1px 6px;border-radius:999px;vertical-align:2px}
+.consbar{display:block;width:100%;text-align:left;background:var(--neg-soft);border:2px solid #F5B5AE;color:#7A1A12;border-radius:12px;padding:9px 12px;margin:0 0 10px}
+.consbar b{display:block;font-size:15px}
+.consbar span{display:block;font-size:13px;font-weight:600}
+.badge.big{background:#6B21A8}
+.bigbar{display:block;width:100%;text-align:left;background:#F3E8FF;border:2px solid #D8B4FE;color:#4C1D95;border-radius:12px;padding:9px 12px;margin:0 0 10px}
+.bigbar b{display:block;font-size:15px}
+.bigbar span{display:block;font-size:13px;font-weight:600}
+.neg-btn{background:#6B21A8!important}
+.lbl{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-top:6px}
+.quick button.on{background:var(--accent-soft);color:var(--accent-ink)}
 
 </style>
 </head>
@@ -178,9 +190,9 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     schoolEvening: 60,   // school evenings, chores done
     dayOffEarned: 90,    // days off, chores done
     dayOffMorning: 60,   // free morning hour on days off (never banks)
-    schoolMorning: 20,   // up to 20 min before school (never banks)
+    schoolMorning: 30,   // up to 20 min before school (never banks)
     streakBonus: 30,     // chores all 5 school days -> +30 min Saturday
-    choreBank: 20        // each school day with chores done -> +20 min to the bank
+    choreBank: 30        // each school day with chores done -> +30 min to the bank
   };
 
   var CONSEQUENCES = {
@@ -354,7 +366,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
           if (e.type === 'bankUse') { var m = Math.min(num(e.value), bank); bank -= m; bankUsed += m; }
           if (e.type === 'bankAdj') { bank = Math.max(0, Math.min(CAPS.bank, bank + num(e.value))); }
         });
-        // school-day chores also add +20 min straight to the bank
+        // school-day chores also add +30 min straight to the bank
         var choreBank = 0;
         if (chores && !dayOff) {
           choreBank = Math.min(TECH.choreBank, CAPS.bank - bank);
@@ -405,9 +417,21 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
         days[d] = day;
         prev = day;
       }
-      out.boys[boy] = { days: days, allowance: allowance, bank: bank, owed: owed, debt: debt };
+      var ends = {};
+      ix.live.forEach(function (e) { if (e.type === 'bigEnd' && (!ends[e.key] || e.date < ends[e.key])) ends[e.key] = e.date; });
+      var big = ix.live.filter(function (e) { return e.type === 'big' && e.boy === boy; }).map(function (e) {
+        return { id: e.id, start: e.date, until: e.value ? String(e.value) : null, what: e.key, why: e.note, by: e.by, ts: e.ts, endedOn: ends[e.id] || null };
+      });
+      out.boys[boy] = { days: days, allowance: allowance, bank: bank, owed: owed, debt: debt, big: big };
     });
     return out;
+  }
+
+  /** Bigger consequences in effect on `date`. Ending one on a day means it no longer applies that day. */
+  function activeBig(state, boy, date) {
+    return (state.boys[boy].big || []).filter(function (b) {
+      return b.start <= date && (b.until === null || date <= b.until) && (b.endedOn === null || date < b.endedOn);
+    });
   }
 
   /** Mon-Fri chore check-offs for the week containing `date`. */
@@ -425,7 +449,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 
   var api = {
     CAPS: CAPS, TECH: TECH, CONSEQUENCES: CONSEQUENCES, BEHAVIORS: BEHAVIORS, BOYS: BOYS,
-    compute: compute, weekStreak: weekStreak, index: index,
+    compute: compute, weekStreak: weekStreak, index: index, activeBig: activeBig,
     addDays: addDays, weekday: weekday, localToday: localToday
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -603,7 +627,10 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 
     // tabs + date
     html += '<div class="tabs">' + Object.keys(RS.BOYS).map(function (k) {
-      return '<button class="tab' + (k === S.boy ? ' on' : '') + '" data-act="boy" data-v="' + k + '">' + RS.BOYS[k].name + '</button>';
+      var od = state.boys[k].days[S.date];
+      var hit = od && od.cons.length ? '<span class="badge" title="Consequence today">−' + Math.min(od.consRaw, RS.CAPS.nightlyLoss) + '</span>' : '';
+      if (RS.activeBig(state, k, S.date).length) hit += '<span class="badge big" title="Bigger consequence active">!</span>';
+      return '<button class="tab' + (k === S.boy ? ' on' : '') + '" data-act="boy" data-v="' + k + '">' + RS.BOYS[k].name + hit + '</button>';
     }).join('') + '</div>';
     html += '<div class="datebar"><button class="nav" data-act="day" data-v="-1" aria-label="Previous day">‹</button>' +
       '<button class="date" data-act="today"><b>' + niceDate(S.date) + '</b><span>' + (isToday ? 'Today' : 'Tap for today') + '</span></button>' +
@@ -621,6 +648,15 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
         '<button class="chip' + (day.dayOff ? ' on' : '') + '" data-act="noschool">' + (day.dayOff ? 'No school today ✓' : 'School day · tap if no school') + '</button>') +
       '<button class="chip free' + (day.freeTime ? ' on' : '') + '" data-act="freetime">' + (day.freeTime ? 'Free time ✓' : 'Free time?') + '</button>' +
       '</div>';
+    if (day.cons.length) {
+      var why = day.cons.map(function (e) { return (RS.CONSEQUENCES[e.key] || { label: e.key }).label + ' (−' + e.value + ')'; }).join(', ');
+      html += '<button class="consbar" data-act="view" data-v="cons"><b>' + 'Consequence: −' + mins(day.base ? day.consApplied : Math.min(day.consRaw, RS.CAPS.nightlyLoss)) + ' tech ' + (S.date === state.today ? 'tonight' : 'this day') + '</b>' +
+        '<span>' + h(why) + (day.consRaw > day.consApplied && day.base ? ' · capped at 30' : '') + (!day.base ? ' · comes off once chores unlock tech' : '') + '</span></button>';
+    }
+    RS.activeBig(state, S.boy, S.date).forEach(function (bc) {
+      html += '<button class="bigbar" data-act="view" data-v="cons"><b>' + h(bc.what) + '</b><span>' +
+        (bc.until ? 'Through ' + niceDate(bc.until) : 'Until earned back') + (bc.why ? ' · ' + h(bc.why) : '') + '</span></button>';
+    });
     if (day.freeTime) html += '<div class="banner">Free time today for both boys. Tech isn’t tracked. Bonuses still count, and earned time is saved for the next normal day. Misbehavior: one warning, then tap Free time to end it.</div>';
 
     // tonight
@@ -630,22 +666,22 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     if (day.bonusTech) lines.push(['Bonus from yesterday (protected)', day.bonusTech]);
     if (day.streak) lines.push(['School-day streak', day.streak]);
     html += '<section data-view="bonuses cons time money" class="card mini">' +
-      '<button data-act="view" data-v="today"><span>Tonight</span><b>' + (day.freeTime ? 'Free' : mins(day.available)) + '</b></button>' +
+      '<button data-act="view" data-v="today"><span>Tonight</span><b' + (day.consApplied ? ' class="neg"' : '') + '>' + (day.freeTime ? 'Free' : mins(day.available)) + '</b></button>' +
       '<button data-act="view" data-v="time"><span>Bank</span><b>' + mins(day.bankEnd) + '</b></button>' +
       '<button data-act="view" data-v="money"><span>Unpaid</span><b>' + money(day.owedEnd) + '</b></button>' +
       '<button data-act="view" data-v="bonuses"><span>Bonuses</span><b>' + day.bonusCount + '</b></button></section>';
     html += '<section data-view="today" class="card hero"><div class="hero-top"><div><div class="label">' + (day.freeTime ? 'Today' : day.dayOff ? 'Tech after chores' : 'Tonight’s tech') + '</div>' +
       '<div class="big">' + (day.freeTime ? 'Free time' : mins(day.available)) + '</div></div>' +
-      '<div class="side">' + (day.dayOff ? '+ free morning hour' : '+ up to 20 min before school') +
+      '<div class="side">' + (day.dayOff ? '+ free morning hour' : '+ up to 30 min before school') +
       (day.bedtime ? '<br><b>+30 min later bedtime</b>' : '') + '</div></div>' +
       (day.freeTime ? '<div class="lines"><div><span>Not tracked today</span><span>' + (day.bonusTech + day.streak ? mins(day.bonusTech + day.streak) + ' saved for next day' : '') + '</span></div></div>' : '<div class="lines">' + lines.map(function (l) {
         return '<div><span>' + h(l[0]) + '</span><span class="' + (l[1] < 0 ? 'neg' : '') + '">' + (l[1] > 0 ? '+' : l[1] < 0 ? '−' : '') + mins(Math.abs(l[1])) + '</span></div>';
       }).join('') + '</div>') + '</section>';
 
     // chores
-    html += '<section data-view="today" class="card"><button class="toggle' + (day.chores ? ' on' : '') + '" data-act="chores">' +
+    html += '<section data-view="today bonuses time" class="card"><button class="toggle' + (day.chores ? ' on' : '') + '" data-act="chores">' +
       '<span class="box">' + (day.chores ? '✓' : '') + '</span><span><b>Chores passed the check</b><small>' +
-      (day.dayOff ? 'Unlocks 1.5 hr' : 'Unlocks 60 min tonight + 20 min to the bank') + '</small></span></button></section>';
+      (day.dayOff ? 'Unlocks 1.5 hr' : 'Unlocks 60 min tonight + 30 min to the bank') + '</small></span></button></section>';
 
     // bonuses
     var n = day.bonusCount, r = day.rewards;
@@ -686,6 +722,21 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
     }
     html += '</section>';
 
+    // bigger consequences
+    var bigAll = (b.big || []).filter(function (x) { return x.endedOn === null || x.endedOn > S.date; })
+      .filter(function (x) { return x.until === null || x.until >= S.date; })
+      .filter(function (x) { return x.start <= S.date; });
+    html += '<section data-view="cons" class="card"><h2>Bigger consequences</h2>' +
+      '<p class="hint">Parents’ call, for serious or repeated behavior. It must fit what happened, have an end, and never touch time with us, food, basketball, or the Y.</p>';
+    if (bigAll.length) {
+      html += '<ul class="log">' + bigAll.map(function (x) {
+        return '<li><span><b>' + h(x.what) + '</b><small>' + (x.until ? 'Through ' + niceDate(x.until) : 'Until earned back') +
+          (x.why ? ' · ' + h(x.why) : '') + ' · ' + h([who(x.by), 'from ' + niceDate(x.start)].filter(Boolean).join(', ')) + '</small></span>' +
+          '<button class="small ghost" data-act="bigEnd" data-id="' + x.id + '">End now</button></li>';
+      }).join('') + '</ul>';
+    } else html += '<p class="hint">None in effect.</p>';
+    html += '<button class="wide neg-btn" data-act="bigAdd">+ Add a bigger consequence</button></section>';
+
     // bedtime close-out + bank
     var bankEnd = day.bankEnd;
     html += '<section data-view="time" class="card"><h2>Bedtime</h2>';
@@ -703,7 +754,7 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
 
     html += '<section data-view="time" class="card"><h2>Bank <span class="count">' + mins(bankEnd) + '</span></h2>' +
       '<div class="meter"><span style="width:' + Math.round(bankEnd / RS.CAPS.bank * 100) + '%"></span></div>' +
-      '<p class="hint">Each school day with chores done adds 20 min. Holds up to 3 hr. Days off: up to 2 hr a day, when plans allow.</p>';
+      '<p class="hint">Each school day with chores done adds 30 min. Holds up to 3 hr. Days off: up to 2 hr a day, when plans allow.</p>';
     if (day.choreBank) html += '<p class="hint">+' + mins(day.choreBank) + ' added for chores today.</p>';
     if (day.bankUsed) html += '<p class="hint">Used from bank this day: ' + mins(day.bankUsed) + '</p>';
     var bankEvs = day.events.filter(function (e) { return e.type === 'bankUse' || e.type === 'bankAdj'; });
@@ -852,12 +903,12 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
       case 'usedClear': setVal('used', ''); break;
       case 'bankUse':
         var maxUse = Math.min(RS.CAPS.bankPerDayOff, day.bankStart);
-        ask({ title: 'Use from bank', hint: 'Bank has ' + mins(day.bankStart) + '. Days off: up to 2 hr a day.', placeholder: 'Minutes', quick: [30, 60, 90, 120].filter(function (q) { return q <= Math.max(maxUse, 30); }), fmt: mins })
-          .then(function (r) { if (r) add([ev('bankUse', '', Math.round(r.value))]); });
+        ask({ title: 'Use from bank', hint: 'Bank has ' + mins(day.bankStart) + '. Days off: up to 2 hr a day. Rounds to 15 min.', placeholder: 'Minutes', quick: [30, 60, 90, 120].filter(function (q) { return q <= Math.max(maxUse, 30); }), fmt: mins })
+          .then(function (r) { if (r) add([ev('bankUse', '', Math.max(15, Math.round(r.value / 15) * 15))]); });
         break;
       case 'bankAdj':
-        ask({ title: 'Adjust bank', hint: 'Fix the balance by adding or subtracting minutes.', signed: true, placeholder: 'Minutes', quick: [15, 30, 60], fmt: mins })
-          .then(function (r) { if (r) add([ev('bankAdj', '', Math.round(r.value))]); });
+        ask({ title: 'Adjust bank', hint: 'Fix the balance by adding or subtracting minutes (rounds to 15).', signed: true, placeholder: 'Minutes', quick: [15, 30, 60], fmt: mins })
+          .then(function (r) { if (r) add([ev('bankAdj', '', Math.round(r.value / 15) * 15 || (r.value < 0 ? -15 : 15))]); });
         break;
       case 'paid':
         ask({ title: 'Pay out', hint: 'Earned, not paid yet: ' + money(day.owedEnd), placeholder: 'Dollars', value: day.owedEnd > 0 ? day.owedEnd : '', quick: [1, 2, 5] , fmt: money})
@@ -880,10 +931,50 @@ body:not([data-view="bonuses"]):not([data-view="cons"]):not([data-view="time"]):
         ask({ title: 'Adjust paybacks', signed: true, placeholder: 'Dollars', quick: [1, 5, 10], fmt: money, note: true })
           .then(function (r) { if (r) add([ev('debtAdj', '', r.value, { note: r.note })]); });
         break;
+      case 'bigAdd': openBig(); break;
+      case 'bigEnd':
+        if (confirm('End this consequence now? It stops applying from ' + niceDate(S.date) + '.')) add([ev('bigEnd', t.getAttribute('data-id'), '')]);
+        break;
       case 'refresh': sync(); break;
       case 'settings': openSettings(); break;
     }
   });
+
+  // ---------------- bigger consequence sheet ----------------
+  function openBig() {
+    var sheet = $('#sheet');
+    var whats = ['Phone: texting & calls off', 'No friend time', 'Xbox held', 'Handhelds held', 'No rides'];
+    var lens = [['1 day', 1], ['2 days', 2], ['3 days', 3], ['1 week', 7], ['Until earned back', 0]];
+    var len = 1;
+    sheet.innerHTML = '<div class="sheet-card"><h3>Bigger consequence for ' + h(RS.BOYS[S.boy].name) + '</h3>' +
+      '<p class="hint">Starts ' + h(niceDate(S.date)) + '. Shows on both phones until it ends.</p>' +
+      '<label class="lbl">What’s restricted</label><input id="b-what" type="text" maxlength="60" placeholder="e.g. Phone: texting & calls off">' +
+      '<div class="quick">' + whats.map(function (w) { return '<button data-w="' + h(w) + '">' + h(w) + '</button>'; }).join('') + '</div>' +
+      '<label class="lbl">How long</label><div class="quick" id="b-len">' + lens.map(function (l) { return '<button data-l="' + l[1] + '" class="' + (l[1] === 1 ? 'on' : '') + '">' + l[0] + '</button>'; }).join('') + '</div>' +
+      '<label class="lbl" id="b-why-l">Why (optional)</label><input id="b-why" type="text" maxlength="150" placeholder="What happened">' +
+      '<div class="btns two"><button class="ghost" data-x="cancel">Cancel</button><button data-x="ok">Save</button></div></div>';
+    sheet.classList.add('open');
+    sheet.onclick = function (e) {
+      var t = e.target;
+      if (t === sheet || t.getAttribute('data-x') === 'cancel') { sheet.classList.remove('open'); sheet.innerHTML = ''; return; }
+      if (t.getAttribute('data-w')) { $('#b-what').value = t.getAttribute('data-w'); return; }
+      if (t.getAttribute('data-l') !== null) {
+        len = Number(t.getAttribute('data-l'));
+        sheet.querySelectorAll('#b-len button').forEach(function (b) { b.classList.toggle('on', b === t); });
+        $('#b-why-l').textContent = len ? 'Why (optional)' : 'How he earns it back';
+        $('#b-why').placeholder = len ? 'What happened' : 'e.g. Apologizes to Mom and 2 good days';
+        return;
+      }
+      if (t.getAttribute('data-x') === 'ok') {
+        var what = $('#b-what').value.trim(), why = $('#b-why').value.trim();
+        if (!what) { $('#b-what').classList.add('bad'); $('#b-what').focus(); return; }
+        if (!len && !why) { $('#b-why').classList.add('bad'); $('#b-why').focus(); return; }
+        var until = len ? RS.addDays(S.date, len - 1) : '';
+        add([ev('big', what, until, { note: why })]);
+        sheet.classList.remove('open'); sheet.innerHTML = '';
+      }
+    };
+  }
 
   // ---------------- school calendar ----------------
   function noSchoolMap() {

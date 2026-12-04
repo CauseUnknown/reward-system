@@ -1,5 +1,5 @@
 // Keeps the app's screens available offline. Data always comes from the Google Sheet.
-const CACHE = 'rs-shell-v5';
+const CACHE = 'rs-shell-v9';
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
